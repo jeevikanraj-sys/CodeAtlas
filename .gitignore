@@ -229,3 +229,4 @@ frontend/dist/
 # Local environment files
 .env.*
 !.env.example
+.vscode/
