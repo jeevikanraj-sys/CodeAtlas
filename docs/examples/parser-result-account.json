@@ -1,0 +1,323 @@
+{
+  "schema_version": "0.1.0",
+  "language": "cobol",
+  "file": "account.cob",
+  "kind": "program",
+  "status": "ok",
+  "source_hash": "5fbc77428d2fa16468ea0fc2a3334d83a5eb974590d744f8db052447f49cac8f",
+  "source_format": "fixed",
+  "line_count": 13,
+  "program_id": "ACCOUNT-STATUS",
+  "divisions": [
+    {
+      "name": "IDENTIFICATION",
+      "start_line": 1,
+      "end_line": 2
+    },
+    {
+      "name": "DATA",
+      "start_line": 3,
+      "end_line": 5
+    },
+    {
+      "name": "PROCEDURE",
+      "start_line": 6,
+      "end_line": 13,
+      "using": []
+    }
+  ],
+  "sections": [
+    {
+      "name": "WORKING-STORAGE",
+      "division": "DATA",
+      "start_line": 4,
+      "end_line": 5
+    }
+  ],
+  "paragraphs": [
+    {
+      "name": "PROGRAM-ID",
+      "division": "IDENTIFICATION",
+      "section": null,
+      "start_line": 2,
+      "end_line": 2
+    },
+    {
+      "name": "CHECK-ACCOUNT-PARA",
+      "division": "PROCEDURE",
+      "section": null,
+      "start_line": 7,
+      "end_line": 13
+    }
+  ],
+  "data_items": [
+    {
+      "id": "data-1",
+      "name": "WS-ACCOUNT-RECORD",
+      "level": 1,
+      "file": "account-copy.cpy",
+      "start_line": 1,
+      "end_line": 1,
+      "extent_end_line": 4,
+      "section": "WORKING-STORAGE SECTION",
+      "fd": null,
+      "copybook": "account-copy.cpy",
+      "parent": null,
+      "path": [
+        "WS-ACCOUNT-RECORD"
+      ],
+      "picture": null,
+      "usage": null,
+      "value": null,
+      "values": [],
+      "occurs": null,
+      "redefines": null,
+      "renames": null,
+      "other_clauses": [],
+      "unparsed": []
+    },
+    {
+      "id": "data-2",
+      "name": "WS-ACCT-ID",
+      "level": 5,
+      "file": "account-copy.cpy",
+      "start_line": 2,
+      "end_line": 2,
+      "extent_end_line": null,
+      "section": "WORKING-STORAGE SECTION",
+      "fd": null,
+      "copybook": "account-copy.cpy",
+      "parent": "data-1",
+      "path": [
+        "WS-ACCOUNT-RECORD",
+        "WS-ACCT-ID"
+      ],
+      "picture": "9(6)",
+      "usage": null,
+      "value": null,
+      "values": [],
+      "occurs": null,
+      "redefines": null,
+      "renames": null,
+      "other_clauses": [],
+      "unparsed": []
+    },
+    {
+      "id": "data-3",
+      "name": "WS-ACTIVE-FLAG",
+      "level": 5,
+      "file": "account-copy.cpy",
+      "start_line": 3,
+      "end_line": 3,
+      "extent_end_line": null,
+      "section": "WORKING-STORAGE SECTION",
+      "fd": null,
+      "copybook": "account-copy.cpy",
+      "parent": "data-1",
+      "path": [
+        "WS-ACCOUNT-RECORD",
+        "WS-ACTIVE-FLAG"
+      ],
+      "picture": "X(1)",
+      "usage": null,
+      "value": null,
+      "values": [],
+      "occurs": null,
+      "redefines": null,
+      "renames": null,
+      "other_clauses": [],
+      "unparsed": []
+    },
+    {
+      "id": "data-4",
+      "name": "WS-ACCT-STATUS",
+      "level": 5,
+      "file": "account-copy.cpy",
+      "start_line": 4,
+      "end_line": 4,
+      "extent_end_line": null,
+      "section": "WORKING-STORAGE SECTION",
+      "fd": null,
+      "copybook": "account-copy.cpy",
+      "parent": "data-1",
+      "path": [
+        "WS-ACCOUNT-RECORD",
+        "WS-ACCT-STATUS"
+      ],
+      "picture": "X(10)",
+      "usage": null,
+      "value": null,
+      "values": [],
+      "occurs": null,
+      "redefines": null,
+      "renames": null,
+      "other_clauses": [],
+      "unparsed": []
+    }
+  ],
+  "file_control": [],
+  "file_descriptions": [],
+  "copy_statements": [
+    {
+      "name": "ACCOUNT-COPY",
+      "library": null,
+      "file": "account.cob",
+      "start_line": 5,
+      "end_line": 5,
+      "status": "resolved",
+      "resolved_path": "account-copy.cpy",
+      "source_hash": "6ccc14323533bde2bf610d428419ec7b983d77e71fcf0b95171b76644126b693",
+      "replacing": [],
+      "depth": 0
+    }
+  ],
+  "copybooks": [
+    {
+      "name": "ACCOUNT-COPY",
+      "path": "account-copy.cpy",
+      "source_hash": "6ccc14323533bde2bf610d428419ec7b983d77e71fcf0b95171b76644126b693",
+      "line_count": 4,
+      "format": "fixed"
+    }
+  ],
+  "copybook_search_path": [],
+  "statements": [
+    {
+      "id": "stmt-1",
+      "verb": "IF",
+      "file": "account.cob",
+      "start_line": 8,
+      "end_line": 8,
+      "paragraph": "CHECK-ACCOUNT-PARA",
+      "section": null,
+      "text": "IF WS-ACTIVE-FLAG = 'N'",
+      "reads": [
+        "WS-ACTIVE-FLAG"
+      ],
+      "writes": [],
+      "targets": [],
+      "calls": [],
+      "files": []
+    },
+    {
+      "id": "stmt-2",
+      "verb": "MOVE",
+      "file": "account.cob",
+      "start_line": 9,
+      "end_line": 9,
+      "paragraph": "CHECK-ACCOUNT-PARA",
+      "section": null,
+      "text": "MOVE 'INACTIVE' TO WS-ACCT-STATUS",
+      "reads": [],
+      "writes": [
+        "WS-ACCT-STATUS"
+      ],
+      "targets": [],
+      "calls": [],
+      "files": []
+    },
+    {
+      "id": "stmt-3",
+      "verb": "ELSE",
+      "file": "account.cob",
+      "start_line": 10,
+      "end_line": 10,
+      "paragraph": "CHECK-ACCOUNT-PARA",
+      "section": null,
+      "text": "ELSE",
+      "reads": [],
+      "writes": [],
+      "targets": [],
+      "calls": [],
+      "files": []
+    },
+    {
+      "id": "stmt-4",
+      "verb": "MOVE",
+      "file": "account.cob",
+      "start_line": 11,
+      "end_line": 11,
+      "paragraph": "CHECK-ACCOUNT-PARA",
+      "section": null,
+      "text": "MOVE 'ACTIVE' TO WS-ACCT-STATUS",
+      "reads": [],
+      "writes": [
+        "WS-ACCT-STATUS"
+      ],
+      "targets": [],
+      "calls": [],
+      "files": []
+    },
+    {
+      "id": "stmt-5",
+      "verb": "STOP",
+      "file": "account.cob",
+      "start_line": 13,
+      "end_line": 13,
+      "paragraph": "CHECK-ACCOUNT-PARA",
+      "section": null,
+      "text": "STOP RUN",
+      "reads": [],
+      "writes": [],
+      "targets": [],
+      "calls": [],
+      "files": []
+    }
+  ],
+  "xref": {
+    "WS-ACCOUNT-RECORD": {
+      "definitions": [
+        "data-1"
+      ],
+      "modified": [],
+      "referenced": []
+    },
+    "WS-ACCT-ID": {
+      "definitions": [
+        "data-2"
+      ],
+      "modified": [],
+      "referenced": []
+    },
+    "WS-ACCT-STATUS": {
+      "definitions": [
+        "data-4"
+      ],
+      "modified": [
+        {
+          "statement": "stmt-2",
+          "file": "account.cob",
+          "line": 9,
+          "paragraph": "CHECK-ACCOUNT-PARA",
+          "verb": "MOVE"
+        },
+        {
+          "statement": "stmt-4",
+          "file": "account.cob",
+          "line": 11,
+          "paragraph": "CHECK-ACCOUNT-PARA",
+          "verb": "MOVE"
+        }
+      ],
+      "referenced": []
+    },
+    "WS-ACTIVE-FLAG": {
+      "definitions": [
+        "data-3"
+      ],
+      "modified": [],
+      "referenced": [
+        {
+          "statement": "stmt-1",
+          "file": "account.cob",
+          "line": 8,
+          "paragraph": "CHECK-ACCOUNT-PARA",
+          "verb": "IF"
+        }
+      ]
+    }
+  },
+  "unresolved": [],
+  "unsupported": [],
+  "warnings": []
+}

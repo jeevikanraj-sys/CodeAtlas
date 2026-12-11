@@ -262,20 +262,18 @@ class _StructureParser:
     # --------------------------------------------------- IDENTIFICATION
     def _identification(self, s: list[Token]) -> None:
         u0 = s[0].upper
-
         if s[0].kind == "word" and u0 in ID_PARAGRAPHS:
             self._open_paragraph(u0, s[0])
-
             if u0 == "PROGRAM-ID":
                 if len(s) > 1:
                     self.program_id = _name_of(s[1])
                 else:
                     self._expect_program_id = True
             return
-
         if self._expect_program_id:
             self.program_id = _name_of(s[0])
             self._expect_program_id = False
+
     # ------------------------------------------------------ ENVIRONMENT
     def _environment(self, s: list[Token]) -> None:
         u0 = s[0].upper
@@ -782,6 +780,15 @@ def _split_statements(s: list[Token]) -> list[list[Token]]:
                 k += 1
             stmts.append(s[i:k + 1])
             i = k + 1
+            continue
+        if t.kind == "word" and t.upper.startswith("END-"):
+            # Scope terminators (END-IF, END-READ, ...) close the enclosing
+            # construct; they are not part of the statement before them, so
+            # they must not stretch that statement's line span.
+            if cur:
+                stmts.append(cur)
+                cur = []
+            i += 1
             continue
         is_verb = (t.kind == "word" and t.upper in STATEMENT_VERBS
                    and not (i > 0 and s[i - 1].upper == "EXIT"))
