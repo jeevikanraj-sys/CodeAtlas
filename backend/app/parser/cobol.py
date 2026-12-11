@@ -262,18 +262,20 @@ class _StructureParser:
     # --------------------------------------------------- IDENTIFICATION
     def _identification(self, s: list[Token]) -> None:
         u0 = s[0].upper
+
         if s[0].kind == "word" and u0 in ID_PARAGRAPHS:
             self._open_paragraph(u0, s[0])
+
             if u0 == "PROGRAM-ID":
                 if len(s) > 1:
                     self.program_id = _name_of(s[1])
                 else:
                     self._expect_program_id = True
             return
+
         if self._expect_program_id:
             self.program_id = _name_of(s[0])
             self._expect_program_id = False
-
     # ------------------------------------------------------ ENVIRONMENT
     def _environment(self, s: list[Token]) -> None:
         u0 = s[0].upper
