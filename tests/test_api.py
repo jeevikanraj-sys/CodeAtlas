@@ -1,0 +1,177 @@
+"""API behavior checks using in-process endpoint calls."""
+
+import json
+import os
+import sys
+import unittest
+from unittest.mock import patch
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "backend"))
+
+from fastapi import HTTPException  # noqa: E402
+from app import main  # noqa: E402
+from app.ai.gemini import _generate_json, generate_edit  # noqa: E402
+from app.schemas.api import AskRequest, EditRequest, EditValidationRequest, ParseRequest  # noqa: E402
+from app.validation import sha256_source  # noqa: E402
+
+SOURCE = """IDENTIFICATION DIVISION.
+PROGRAM-ID. PAYROLL.
+DATA DIVISION.
+WORKING-STORAGE SECTION.
+01 WS-AMOUNT PIC S9(5) COMP-3.
+01 WS-STATUS PIC X(10).
+PROCEDURE DIVISION.
+    MOVE 100 TO WS-AMOUNT.
+    MOVE 'VALID' TO WS-STATUS.
+    DISPLAY WS-STATUS.
+    STOP RUN.
+"""
+
+
+class ApiEndpointTests(unittest.TestCase):
+    def test_parse_endpoint(self):
+        response = main.parse_endpoint(ParseRequest(filename="PAYROLL.cob", source=SOURCE))
+        self.assertEqual(response["status"], "ok")
+        self.assertIn("WS-STATUS", [item["name"] for item in response["data_items"]])
+
+    @patch.object(main, "generate_explanation", return_value="WS-STATUS is displayed.")
+    def test_ask_endpoint_returns_display_evidence(self, _generate):
+        response = main.ask_endpoint(
+            AskRequest(
+                filename="PAYROLL.cob",
+                source=SOURCE,
+                query="Explain how WS-STATUS is assigned and displayed.",
+            )
+        )
+        self.assertEqual(response.answer, "WS-STATUS is displayed.")
+        self.assertTrue(any(item.start_line == 10 for item in response.evidence))
+
+    @patch.object(main, "generate_edit")
+    def test_edit_endpoint_proposes_reviewable_change(self, generate):
+        generate.return_value = {
+            "target_file": "PAYROLL.cob",
+            "start_line": 9,
+            "end_line": 9,
+            "proposed_replacement": "MOVE 'PENDING' TO WS-STATUS.",
+            "expected_behavior": "Status is pending.",
+            "setup_input": None,
+            "assertions": ["Status is pending"],
+            "validation_steps": ["Reparse source"],
+        }
+        response = main.edit_endpoint(
+            EditRequest(
+                filename="PAYROLL.cob",
+                source=SOURCE,
+                query="Change WS-STATUS assignment.",
+            )
+        )
+        self.assertEqual(response.validation_status, "proposal_only")
+        self.assertIn("PENDING", response.unified_diff)
+        self.assertEqual(response.original_source_hash, sha256_source(SOURCE))
+
+    def _validation_request(self, *, source=SOURCE, accepted=True):
+        return EditValidationRequest(
+            filename="PAYROLL.cob",
+            source=source,
+            proposed_replacement="MOVE 'PENDING' TO WS-STATUS.",
+            start_line=9,
+            end_line=9,
+            original_source_hash=sha256_source(SOURCE),
+            accepted=accepted,
+            evidence_references=[],
+        )
+
+    def test_edit_validate_accepts_and_reparses_candidate(self):
+        result = main.validate_edit_endpoint(self._validation_request())
+        self.assertEqual(result.status, "accepted")
+        self.assertTrue(result.applied)
+        self.assertIn("PENDING", result.updated_source)
+        self.assertEqual(result.validation["parse_status"], "passed")
+
+    def test_edit_validate_rejects_without_candidate(self):
+        result = main.validate_edit_endpoint(self._validation_request(accepted=False))
+        self.assertEqual(result.status, "rejected")
+        self.assertFalse(result.applied)
+        self.assertIsNone(result.updated_source)
+
+    def test_edit_validate_blocks_stale_source(self):
+        changed = SOURCE.replace("MOVE 100", "MOVE 200")
+        result = main.validate_edit_endpoint(self._validation_request(source=changed))
+        self.assertEqual(result.status, "stale")
+        self.assertFalse(result.applied)
+        self.assertIsNone(result.updated_source)
+
+
+class GeminiJsonRecoveryTests(unittest.TestCase):
+    def test_json_parser_accepts_markdown_fenced_object(self):
+        with patch("app.ai.gemini._generate", return_value='```json\n{"answer":"ok"}\n```'):
+            self.assertEqual(_generate_json("prompt"), {"answer": "ok"})
+
+    def test_edit_json_repair_handles_literal_newline_in_string(self):
+        malformed = '{"proposed_replacement": "DISPLAY WS-STATUS.\nSTOP RUN."}'
+        repaired = json.dumps({"proposed_replacement": "DISPLAY WS-STATUS.\nSTOP RUN."})
+        with patch("app.ai.gemini._generate", side_effect=[malformed, repaired]):
+            result = _generate_json("generate an edit")
+        self.assertEqual(result["proposed_replacement"], "DISPLAY WS-STATUS.\nSTOP RUN.")
+
+    def test_unrepairable_json_returns_upstream_error(self):
+        with patch("app.ai.gemini._generate", side_effect=["{bad", "{still bad"]):
+            with self.assertRaises(HTTPException) as error:
+                _generate_json("generate an edit")
+        self.assertEqual(error.exception.status_code, 502)
+
+
+class GeminiEditResponseTests(unittest.TestCase):
+    def _generate(self, payload):
+        with patch("app.ai.gemini.GEMINI_API_KEY", "configured"), patch(
+            "app.ai.gemini._generate_json", return_value=payload
+        ):
+            return generate_edit("change status", "PAYROLL.cob", SOURCE, {}, {})
+
+    def test_missing_source_critical_fields_fail_without_inventing_values(self):
+        with self.assertRaisesRegex(ValueError, "missing: start_line, end_line"):
+            self._generate(
+                {
+                    "target_file": "PAYROLL.cob",
+                    "proposed_replacement": "MOVE 'PENDING' TO WS-STATUS.",
+                    "expected_behavior": "Status is pending.",
+                }
+            )
+
+    def test_partial_nested_fixture_fields_are_normalized(self):
+        result = self._generate(
+            {
+                "target_file": "PAYROLL.cob",
+                "start_line": 9,
+                "end_line": 9,
+                "proposed_replacement": "MOVE 'PENDING' TO WS-STATUS.",
+                "test_fixture": {
+                    "expected_behavior": "Status is pending.",
+                    "assertions": ["Status is pending"],
+                },
+            }
+        )
+        self.assertEqual(result["expected_behavior"], "Status is pending.")
+        self.assertEqual(result["assertions"], ["Status is pending"])
+        self.assertEqual(result["validation_steps"], [])
+        self.assertIsNone(result["setup_input"])
+
+    def test_wrapped_camel_case_edit_is_normalized_without_changing_span(self):
+        result = self._generate(
+            {
+                "proposal": {
+                    "targetFile": "PAYROLL.cob",
+                    "startLine": 9,
+                    "endLine": 10,
+                    "proposedReplacement": "MOVE 'PENDING' TO WS-STATUS.",
+                    "expectedBehavior": "Status is pending.",
+                }
+            }
+        )
+        self.assertEqual((result["start_line"], result["end_line"]), (9, 10))
+        self.assertEqual(result["target_file"], "PAYROLL.cob")
+
+
+if __name__ == "__main__":
+    unittest.main()
