@@ -1,0 +1,56 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #e2e8f0; }
+
+.app-shell { display: flex; flex-direction: column; height: 100vh; }
+.topbar {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 12px 20px; background: #1e293b; border-bottom: 1px solid #334155;
+}
+.topbar h1 { font-size: 1.2rem; display: inline-block; margin-right: 12px; }
+.badge { font-size: 0.75rem; background: #334155; padding: 4px 8px; border-radius: 4px; color: #38bdf8; }
+.upload-btn { background: #2563eb; padding: 6px 12px; border-radius: 6px; cursor: pointer; font-size: 0.85rem; }
+
+.workspace { display: grid; grid-template-columns: 240px 1fr 420px; flex: 1; overflow: hidden; }
+.panel { border-right: 1px solid #334155; padding: 14px; overflow-y: auto; }
+.panel h3 { font-size: 0.95rem; margin-bottom: 10px; color: #94a3b8; text-transform: uppercase; }
+.panel h4 { font-size: 0.85rem; margin: 12px 0 6px; color: #cbd5e1; }
+
+.file-item {
+  display: block; width: 100%; text-align: left; background: transparent; color: #cbd5e1;
+  border: none; padding: 8px; border-radius: 6px; cursor: pointer; margin-bottom: 4px; font-size: 0.85rem;
+}
+.file-item.active, .file-item:hover { background: #1e293b; color: #38bdf8; }
+
+.span-box { margin-top: 20px; padding: 10px; background: #1e293b; border-radius: 6px; font-size: 0.85rem; }
+.hint { font-size: 0.75rem; color: #94a3b8; margin: 4px 0 8px; }
+
+.code-view { font-family: "Fira Code", monospace; font-size: 0.85rem; background: #020617; border-radius: 6px; padding: 8px 0; }
+.code-line { display: flex; padding: 2px 10px; cursor: pointer; }
+.code-line:hover { background: #1e293b; }
+.code-line.selected { background: #1d4ed844; border-left: 3px solid #38bdf8; }
+.line-num { width: 32px; color: #64748b; user-select: none; }
+
+.chat-log { max-height: 200px; overflow-y: auto; margin-bottom: 10px; }
+.msg { padding: 8px 10px; border-radius: 6px; margin-bottom: 8px; font-size: 0.85rem; }
+.msg.user { background: #1e3a8a; }
+.msg.assistant { background: #1e293b; }
+.evidence-list { margin-top: 6px; padding-left: 16px; font-size: 0.78rem; color: #38bdf8; }
+
+.chat-form { display: flex; gap: 6px; margin-bottom: 16px; }
+.chat-form input { flex: 1; padding: 8px; border-radius: 6px; border: 1px solid #334155; background: #020617; color: #fff; }
+
+.primary-btn { background: #2563eb; color: #fff; border: none; padding: 8px 12px; border-radius: 6px; cursor: pointer; font-size: 0.82rem; }
+.diff-box { background: #020617; padding: 10px; border-radius: 6px; font-size: 0.78rem; overflow-x: auto; color: #a7f3d0; }
+
+.actions { display: flex; align-items: center; gap: 8px; margin: 10px 0; flex-wrap: wrap; }
+.accept-btn { background: #16a34a; color: #fff; border: none; padding: 6px 12px; border-radius: 6px; cursor: pointer; }
+.reject-btn { background: #dc2626; color: #fff; border: none; padding: 6px 12px; border-radius: 6px; cursor: pointer; }
+.stale-toggle { font-size: 0.78rem; display: flex; align-items: center; gap: 4px; color: #fbbf24; }
+
+.status-banner { padding: 8px; border-radius: 6px; font-size: 0.8rem; margin-bottom: 10px; }
+.status-banner.applied { background: #14532d; color: #86efac; }
+.status-banner.rejected { background: #450a0a; color: #fca5a5; }
+.status-banner.blocked { background: #78350f; color: #fde68a; }
+
+.fixture-box { background: #1e293b; padding: 10px; border-radius: 6px; font-size: 0.8rem; }
+.fixture-box ul { padding-left: 18px; margin-top: 4px; }
