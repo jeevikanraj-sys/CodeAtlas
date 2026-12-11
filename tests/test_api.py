@@ -102,6 +102,24 @@ class ApiEndpointTests(unittest.TestCase):
         self.assertFalse(result.applied)
         self.assertIsNone(result.updated_source)
 
+    def test_edit_validate_blocks_changed_target_span(self):
+        changed = SOURCE.replace("MOVE 'VALID' TO WS-STATUS", "MOVE 'CLOSED' TO WS-STATUS")
+        result = main.validate_edit_endpoint(self._validation_request(source=changed))
+        self.assertEqual(result.status, "stale")
+        self.assertFalse(result.applied)
+        self.assertIsNone(result.updated_source)
+
+    def test_edit_validate_preserves_partial_reparse_status(self):
+        with patch.object(
+            main,
+            "parse_source",
+            return_value=({"status": "partial"}, {}),
+        ):
+            result = main.validate_edit_endpoint(self._validation_request())
+        self.assertEqual(result.status, "accepted")
+        self.assertEqual(result.validation["parse_status"], "partial")
+        self.assertEqual(result.validation["status"], "partial")
+
 
 class GeminiJsonRecoveryTests(unittest.TestCase):
     def test_json_parser_accepts_markdown_fenced_object(self):
