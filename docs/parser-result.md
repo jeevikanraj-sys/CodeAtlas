@@ -33,6 +33,9 @@ Tests: `python -m unittest discover -s tests -v` from the repository root.
 - Items that come from a COPYBOOK carry **the COPYBOOK's file and lines**, not the
   line of the COPY statement.
 - `source_hash` is the SHA-256 of the raw file bytes. Patch guards can compare against it.
+- A statement's span covers the statement only. Scope terminators such as `END-IF`
+  and `END-READ` close the enclosing block and do not extend the statement before them.
+- `copybook_search_path` depends on the machine's folders. Leave it out when comparing results.
 
 ## Top-level fields
 
@@ -81,6 +84,17 @@ entries), `file`, `start_line`, `end_line`, `paragraph`, `section`, `text`
 Setting an 88-level condition (for example `SET ACCT-INACTIVE TO TRUE`) also records a
 `modified` entry on its parent field with `via: "<condition>"`. That is how the parser
 answers "where is account status set?".
+
+## Shared-sample examples
+
+Full parser output for the shared sample, with paths as `/api/parse` returns them:
+
+- `docs/examples/parser-result-account.json`: `account.cob` with `account-copy.cpy`, `status: ok`
+- `docs/examples/parser-result-account-unresolved-copybook.json`: the same program
+  without its COPYBOOK, `status: partial`, with the COPYBOOK and both missing fields in `unresolved`
+
+`tests/test_parser_integration.py` checks that these files stay current, that every span
+points at the right source text, and that `/api/parse` returns them unchanged.
 
 ## Example (from `tests/fixtures/cobol/acctstat.cob`, trimmed)
 
