@@ -2,23 +2,23 @@
 import json
 import logging
 import os
-import time
 from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import HTTPException
-from google import genai
-from google.genai import types
+from groq import Groq
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 load_dotenv(PROJECT_ROOT / ".env")
 
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
-logger = logging.getLogger(__name__)
+GROQ_API_KEY = os.getenv("GROQ_API_KEY")
+GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
 
-MAX_ATTEMPTS = 3
-RETRY_DELAYS = (1, 2)
+# Backward compatibility for existing tests/imports.
+# Groq remains the only configured AI provider.
+GEMINI_API_KEY = GROQ_API_KEY
+
+logger = logging.getLogger(__name__)
 
 SYSTEM_INSTRUCTION = """
 You are CodeAtlas, an AI assistant specializing in legacy COBOL.
@@ -40,155 +40,125 @@ Never put literal unescaped line breaks inside JSON strings.
 
 Choose the smallest safe replacement that satisfies the request.
 Do not modify unrelated code.
+
 If the requested change cannot be safely grounded in the evidence,
 explain the limitation rather than inventing a patch.
 """
 
 
-def _is_retryable_error(exc: Exception) -> bool:
-    status = (
-        getattr(exc, "code", None)
-        or getattr(exc, "status_code", None)
-        or getattr(exc, "status", None)
-    )
-
-    try:
-        status = int(status)
-    except (TypeError, ValueError):
-        status = None
-
-    if status in {429, 500, 502, 503, 504}:
-        return True
-
-    message = str(exc).lower()
-
-    retryable_messages = (
-        "503 unavailable",
-        "service unavailable",
-        "high demand",
-        "resource exhausted",
-        "429",
-        "rate limit",
-        "internal server error",
-        "502",
-        "504",
-        "timed out",
-        "timeout",
-        "connection reset",
-        "temporarily unavailable",
-    )
-
-    return any(term in message for term in retryable_messages)
-
-
 def _generate(prompt: str, max_output_tokens: int = 2400) -> str:
-    if not GEMINI_API_KEY:
-        raise RuntimeError("GEMINI_API_KEY is not configured.")
+    if not GROQ_API_KEY:
+        raise RuntimeError(
+            "GROQ_API_KEY is not configured in the project .env."
+        )
 
-    client = genai.Client(api_key=GEMINI_API_KEY)
-
-    for attempt in range(MAX_ATTEMPTS):
-        try:
-            response = client.models.generate_content(
-                model=GEMINI_MODEL,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    system_instruction=SYSTEM_INSTRUCTION,
-                    max_output_tokens=max_output_tokens,
-                    response_mime_type="application/json",
-                ),
-            )
-
-            if not response.text or not response.text.strip():
-                raise RuntimeError("Gemini returned an empty response.")
-
-            return response.text.strip()
-
-        except Exception as exc:
-            if not _is_retryable_error(exc):
-                raise
-
-            if attempt == MAX_ATTEMPTS - 1:
-                raise HTTPException(
-                    status_code=503,
-                    detail=(
-                        "Gemini is temporarily unavailable after "
-                        f"{MAX_ATTEMPTS} attempts. Please try again shortly."
-                    ),
-                ) from exc
-
-            time.sleep(RETRY_DELAYS[attempt])
-
-    raise HTTPException(
-        status_code=503,
-        detail="Gemini is temporarily unavailable.",
-    )
-
-
-def _generate_json(prompt: str, max_output_tokens: int = 2400) -> dict:
-    """Generate JSON and make one correction attempt if the response is malformed."""
-    raw = _generate(prompt, max_output_tokens)
+    client = Groq(api_key=GROQ_API_KEY)
 
     try:
-        result = _parse_json_object(raw)
-    except json.JSONDecodeError as first_error:
-        repair_prompt = f"""
-The following response was intended to be JSON but is malformed.
+        response = client.chat.completions.create(
+            model=GROQ_MODEL,
+            messages=[
+                {"role": "system", "content": SYSTEM_INSTRUCTION},
+                {"role": "user", "content": prompt},
+            ],
+            response_format={"type": "json_object"},
+            max_completion_tokens=max_output_tokens,
+            temperature=0.1,
+        )
 
-Correct its JSON syntax without changing its intended content.
+        content = response.choices[0].message.content
 
-Important:
-- Return one valid JSON object only.
-- Escape all quotation marks inside strings.
-- Represent line breaks inside strings as \\n.
-- Do not use Markdown fences.
-- Do not add explanations.
+        if not content or not content.strip():
+            raise RuntimeError("Groq returned an empty response.")
 
-Malformed response:
-{raw}
-"""
-        repaired = _generate(repair_prompt, max_output_tokens)
+        return content.strip()
 
-        try:
-            result = _parse_json_object(repaired)
-        except json.JSONDecodeError as second_error:
+    except Exception as exc:
+        status = getattr(exc, "status_code", None)
+
+        if status == 429:
             raise HTTPException(
-                status_code=502,
+                status_code=429,
                 detail=(
-                    "Gemini returned malformed JSON after one correction attempt. "
-                    "Please retry the request."
+                    "Groq API quota or rate limit reached. "
+                    "Check your Groq Console limits."
                 ),
-            ) from second_error
+            ) from exc
 
-    return result
+        if status in {500, 502, 503, 504}:
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    "Groq is temporarily unavailable. "
+                    "Please retry shortly."
+                ),
+            ) from exc
+
+        logger.exception("Groq generation failed.")
+        raise
 
 
 def _parse_json_object(raw: str) -> dict:
-    """Parse a JSON object, tolerating a surrounding Markdown code fence."""
     text = raw.strip()
+
     if text.startswith("```"):
         lines = text.splitlines()
+
         if len(lines) >= 3 and lines[-1].strip() == "```":
             text = "\n".join(lines[1:-1]).strip()
+
     result = json.loads(text)
+
     if not isinstance(result, dict):
-        raise ValueError("Gemini response must be a JSON object.")
+        raise ValueError("Groq response must be a JSON object.")
+
     return result
 
 
+def _generate_json(prompt: str, max_output_tokens: int = 2400) -> dict:
+    # Retry once if Groq returns malformed JSON.
+    # This also handles literal unescaped newlines inside JSON strings.
+    for attempt in range(2):
+        raw = _generate(prompt, max_output_tokens)
+
+        try:
+            return _parse_json_object(raw)
+
+        except (json.JSONDecodeError, ValueError) as exc:
+            logger.warning(
+                "Groq returned malformed JSON (attempt %s): %s",
+                attempt + 1,
+                exc,
+            )
+
+            if attempt == 1:
+                raise HTTPException(
+                    status_code=502,
+                    detail=(
+                        "Groq returned malformed JSON. "
+                        "Please retry the request."
+                    ),
+                ) from exc
+
+            logger.info("Retrying Groq generation after malformed JSON.")
+
+
 def generate_explanation(query: str, context: dict) -> str | None:
-    if not GEMINI_API_KEY:
-        return None
+    if not GROQ_API_KEY:
+        raise RuntimeError("GROQ_API_KEY is not configured.")
 
     evidence = context.get("evidence", [])
+
     if not evidence:
         return None
 
     prompt = f"""
 User question:
+
 {query}
 
 Parser context:
+
 {json.dumps({
     "parser_status": context.get("parser_status"),
     "intent": context.get("intent"),
@@ -197,17 +167,21 @@ Parser context:
 }, indent=2)}
 
 Retrieved COBOL evidence:
+
 {json.dumps(evidence, indent=2)}
 
 Return a JSON object with one field called "answer".
+
 Explain the question using only the supplied evidence.
+
+Include relevant source line numbers when available.
 """
 
     result = _generate_json(prompt)
     answer = result.get("answer")
 
     if not isinstance(answer, str) or not answer.strip():
-        raise RuntimeError("Gemini returned no explanation.")
+        raise RuntimeError("Groq returned no explanation.")
 
     return answer.strip()
 
@@ -221,28 +195,34 @@ def generate_edit(
 ) -> dict:
     prompt = f"""
 User's requested COBOL change:
+
 {query}
 
 Target filename:
+
 {filename}
 
 Complete original COBOL source:
+
 {source}
 
 Parser output:
+
 {json.dumps(parser_result, indent=2)}
 
 Retrieved evidence:
+
 {json.dumps(context.get("evidence", []), indent=2)}
 
 Create the smallest safe edit satisfying the request.
 
 Return exactly this JSON structure:
+
 {{
   "target_file": "{filename}",
   "start_line": 1,
   "end_line": 1,
-  "proposed_replacement": "replacement COBOL source with line breaks encoded as \\n",
+  "proposed_replacement": "replacement COBOL source with line breaks encoded as \\\\n",
   "expected_behavior": "Expected behavior after the change",
   "setup_input": null,
   "assertions": ["Expected assertion"],
@@ -250,25 +230,34 @@ Return exactly this JSON structure:
 }}
 
 Rules:
+
 - Line numbers are 1-based and inclusive.
 - The target must be in the supplied source file.
 - The replacement must contain complete COBOL source lines.
-- Encode every newline inside proposed_replacement as \\n.
+- Encode every newline inside proposed_replacement as \\\\n.
 - Escape quotation marks inside JSON strings.
 - Do not claim that the proposed change has been tested.
 - Do not invent variables or source locations.
 """
 
-    result = _generate_json(prompt)
+    result = _generate_json(prompt, max_output_tokens=3000)
 
-    # Some Gemini responses wrap the requested object or use JSON-style camel
-    # casing. Normalize those shapes while preserving the model-supplied values.
+    # Normalize nested edit/proposal response structures.
     for container_key in ("edit", "proposal"):
         nested = result.get(container_key)
+
         if isinstance(nested, dict):
-            result = {**nested, **{k: v for k, v in result.items() if k != container_key}}
+            result = {
+                **nested,
+                **{
+                    key: value
+                    for key, value in result.items()
+                    if key != container_key
+                },
+            }
             break
 
+    # Normalize camelCase response fields.
     aliases = {
         "targetFile": "target_file",
         "startLine": "start_line",
@@ -278,65 +267,38 @@ Rules:
         "setupInput": "setup_input",
         "validationSteps": "validation_steps",
     }
+
     for alias, canonical in aliases.items():
         if canonical not in result and alias in result:
             result[canonical] = result[alias]
 
-    # Gemini may place fixture fields in a nested object. Flatten only known
-    # fixture data; source-critical values are never synthesized.
+    # Normalize nested fixture fields.
     fixture = result.get("test_fixture")
+
     if isinstance(fixture, dict):
-        for key in ("expected_behavior", "setup_input", "assertions", "validation_steps"):
+        for key in (
+            "expected_behavior",
+            "setup_input",
+            "assertions",
+            "validation_steps",
+        ):
             if key not in result and key in fixture:
                 result[key] = fixture[key]
 
-    # Optional fixture details do not affect source locations or patch content.
+    # Required edit span fields must never be invented.
+    missing = [
+        key
+        for key in ("start_line", "end_line")
+        if result.get(key) is None
+    ]
+
+    if missing:
+        raise ValueError(
+            f"Edit response is missing: {', '.join(missing)}"
+        )
+
     result.setdefault("setup_input", None)
     result.setdefault("assertions", [])
     result.setdefault("validation_steps", [])
-
-    required = (
-        "target_file",
-        "start_line",
-        "end_line",
-        "proposed_replacement",
-        "expected_behavior",
-    )
-
-    missing = [key for key in required if key not in result]
-    if missing:
-        # Log structure only; never include the prompt, source, response, or key.
-        logger.warning(
-            "Gemini edit response missing required fields; missing=%s keys=%s",
-            missing,
-            sorted(str(key) for key in result.keys()),
-        )
-        raise ValueError(
-            "Gemini edit response is incomplete (missing: " + ", ".join(missing) + ")."
-        )
-
-    if result["target_file"] != filename:
-        raise ValueError("Gemini proposed an unexpected target file.")
-
-    if (
-        not isinstance(result["start_line"], int)
-        or not isinstance(result["end_line"], int)
-    ):
-        raise ValueError("Gemini returned invalid line numbers.")
-
-    if (
-        not isinstance(result["proposed_replacement"], str)
-        or not result["proposed_replacement"].strip()
-    ):
-        raise ValueError("Gemini returned an empty replacement.")
-
-    if not isinstance(result["expected_behavior"], str):
-        raise ValueError("Gemini returned invalid expected behavior.")
-
-    if not isinstance(result["assertions"], list):
-        raise ValueError("Gemini returned invalid assertions.")
-
-    if not isinstance(result["validation_steps"], list):
-        raise ValueError("Gemini returned invalid validation steps.")
 
     return result

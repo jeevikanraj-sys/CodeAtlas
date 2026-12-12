@@ -13,7 +13,6 @@ def tokenize(text: str) -> set[str]:
 
 def detect_intent(query: str) -> str:
     """Identify what the user wants to know about a COBOL variable."""
-
     text = query.lower()
 
     asks_about_modifications = bool(
@@ -23,6 +22,7 @@ def detect_intent(query: str) -> str:
             text,
         )
     )
+
     asks_about_references = bool(
         re.search(
             r"\b(read|reads|reading|referenc(?:e|ed|es)|"
@@ -30,8 +30,10 @@ def detect_intent(query: str) -> str:
             text,
         )
     )
+
     if asks_about_modifications and asks_about_references:
         return "all"
+
     if asks_about_modifications:
         return "modified"
 
@@ -48,6 +50,18 @@ def detect_intent(query: str) -> str:
     return "all"
 
 
+def asks_about_control_flow(query: str) -> bool:
+    """Check whether the question needs surrounding IF/ELSE logic."""
+    return bool(
+        re.search(
+            r"\b(condition|conditions|logic|branch|branches|"
+            r"if-else|if else|control flow|determines|"
+            r"determine|under what conditions|decision)\b",
+            query.lower(),
+        )
+    )
+
+
 def build_evidence(
     item_type: str,
     item: dict[str, Any],
@@ -56,7 +70,6 @@ def build_evidence(
     main_file: str | None,
 ) -> dict[str, Any] | None:
     """Build evidence using the original physical source lines."""
-
     file_name = item.get("file", main_file)
     file_source = source_by_file.get(file_name)
 
@@ -64,7 +77,6 @@ def build_evidence(
         return None
 
     source_lines = file_source.splitlines()
-
     start = item.get("start_line", item.get("line"))
     end = item.get("end_line", start)
 
@@ -93,7 +105,6 @@ def retrieve_from_xref(
     intent: str,
 ) -> tuple[list[dict[str, Any]], set[str]]:
     """Retrieve exact declarations, modifications and references."""
-
     xref = parser_result.get("xref", {})
     matching_names = query_tokens.intersection(xref.keys())
 
@@ -139,7 +150,6 @@ def retrieve_from_xref(
                         {variable_name},
                         main_file,
                     )
-
                 else:
                     statement = statements.get(entry.get("statement"))
 
@@ -161,14 +171,137 @@ def retrieve_from_xref(
                         if isinstance(item, dict)
                         else main_file
                     )
+
                     if file_name:
                         missing_files.add(file_name)
+
                     continue
 
                 evidence["relationship"] = relationship
                 results.append(evidence)
 
     return results, missing_files
+
+
+def find_enclosing_if_lines(
+    source: str,
+    target_line: int,
+) -> list[int]:
+    """
+    Find the IF, ELSE and END-IF lines surrounding a target line.
+
+    COBOL source line numbers are one-based.
+    """
+    lines = source.splitlines()
+
+    if target_line < 1 or target_line > len(lines):
+        return []
+
+    if_stack = []
+
+    # Find the IF blocks that are still open immediately before
+    # the target statement.
+    for index, line in enumerate(lines[:target_line - 1]):
+        stripped = line.strip()
+
+        if re.match(r"^IF\b", stripped, re.IGNORECASE):
+            if_stack.append(index)
+
+        elif re.match(r"^END-IF\b", stripped, re.IGNORECASE):
+            if if_stack:
+                if_stack.pop()
+
+    if not if_stack:
+        return []
+
+    # The innermost unmatched IF is the relevant enclosing block.
+    if_index = if_stack[-1]
+    relevant_lines = [if_index + 1]
+
+    depth = 1
+
+    for index in range(if_index + 1, len(lines)):
+        stripped = lines[index].strip()
+
+        if re.match(r"^IF\b", stripped, re.IGNORECASE):
+            depth += 1
+
+        elif re.match(r"^END-IF\b", stripped, re.IGNORECASE):
+            depth -= 1
+
+            if depth == 0:
+                relevant_lines.append(index + 1)
+                break
+
+        elif depth == 1 and re.match(
+            r"^ELSE\b", stripped, re.IGNORECASE
+        ):
+            relevant_lines.append(index + 1)
+
+    return relevant_lines
+
+
+def retrieve_control_flow_evidence(
+    evidence: list[dict[str, Any]],
+    source_by_file: dict[str, str],
+    main_file: str | None,
+) -> list[dict[str, Any]]:
+    """
+    Add enclosing IF/ELSE/END-IF lines for retrieved evidence.
+
+    This intentionally works for both cross-reference retrieval and
+    keyword-based fallback retrieval. Neither path is required to assign
+    a particular relationship to its evidence.
+    """
+    control_evidence = []
+    seen = set()
+
+    for item in evidence:
+        file_name = item.get("file", main_file)
+        source = source_by_file.get(file_name)
+
+        if source is None:
+            continue
+
+        relevant_lines = find_enclosing_if_lines(
+            source,
+            item["start_line"],
+        )
+
+        source_lines = source.splitlines()
+
+        for line_number in relevant_lines:
+            identity = (file_name, line_number)
+
+            if identity in seen:
+                continue
+
+            seen.add(identity)
+
+            line_text = source_lines[line_number - 1]
+            stripped = line_text.strip()
+
+            if re.match(r"^IF\b", stripped, re.IGNORECASE):
+                name = "IF"
+            elif re.match(r"^ELSE\b", stripped, re.IGNORECASE):
+                name = "ELSE"
+            else:
+                name = "END-IF"
+
+            control_evidence.append(
+                {
+                    "type": "control_flow",
+                    "file": file_name,
+                    "name": name,
+                    "relationship": "condition",
+                    "start_line": line_number,
+                    "end_line": line_number,
+                    "source": line_text,
+                    "matched_tokens": item.get("matched_tokens", []),
+                }
+            )
+
+    return control_evidence
 
 
 def retrieve_context(
@@ -178,10 +311,8 @@ def retrieve_context(
     max_results: int = 10,
     source_by_file: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-
     query_tokens = tokenize(query)
     source_by_file = dict(source_by_file or {})
-
     main_file = parser_result.get("file")
 
     if source_text is not None and main_file:
@@ -189,7 +320,6 @@ def retrieve_context(
 
     warnings = list(parser_result.get("warnings", []))
     missing_files = set()
-
     intent = detect_intent(query)
 
     # First try exact parser cross-reference retrieval.
@@ -243,11 +373,24 @@ def retrieve_context(
 
                 if result is None:
                     file_name = item.get("file", main_file)
+
                     if file_name:
                         missing_files.add(file_name)
+
                     continue
 
                 evidence.append(result)
+
+    # Add enclosing IF/ELSE context only when the question asks
+    # about conditions, logic, branches or decision-making.
+    if asks_about_control_flow(query):
+        evidence.extend(
+            retrieve_control_flow_evidence(
+                evidence,
+                source_by_file,
+                main_file,
+            )
+        )
 
     if missing_files:
         warnings.append(
