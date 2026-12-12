@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from difflib import unified_diff
 from hashlib import sha256
-from typing import Any, Callable, Iterable, Mapping
+from typing import Any, Callable, Mapping
 
 
 @dataclass(frozen=True)
@@ -155,10 +155,20 @@ def _validation_for(
     else:
         try:
             parsed = reparse(updated_source)
-            parse_ok = not (parsed is False or (isinstance(parsed, Mapping) and parsed.get("ok") is False))
-            parse_status = "passed" if parse_ok else "failed"
-            if not parse_ok:
+            if isinstance(parsed, Mapping):
+                reported_status = str(parsed.get("status", "")).lower()
+                if parsed.get("ok") is False or reported_status in {"failed", "error"}:
+                    parse_status = "failed"
+                elif reported_status == "partial":
+                    parse_status = "partial"
+                else:
+                    parse_status = "passed"
+            else:
+                parse_status = "failed" if parsed is False else "passed"
+            if parse_status == "failed":
                 messages.append("Re-parse reported a failure.")
+            elif parse_status == "partial":
+                messages.append("Re-parse returned partial results; review parser warnings.")
         except Exception as exc:  # Surface parser errors as validation data.
             parse_status = "failed"
             messages.append(f"Re-parse failed: {exc}")

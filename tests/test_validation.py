@@ -64,6 +64,17 @@ class ValidationTests(unittest.TestCase):
         self.assertEqual("unavailable", result.validation.checks_status)
         self.assertEqual(("configured_checks",), result.validation.unavailable_checks)
 
+    def test_partial_reparse_is_not_reported_as_fully_passed(self):
+        result = apply_proposal(
+            self.source,
+            self.proposal,
+            accepted=True,
+            reparse=lambda candidate: {"ok": True, "status": "partial"},
+        )
+        self.assertEqual("partial", result.validation.parse_status)
+        self.assertEqual("partial", result.validation.status)
+        self.assertTrue(any("partial results" in message for message in result.validation.messages))
+
     def test_out_of_range_target_span_is_rejected(self):
         invalid = PatchProposal(
             target_file=self.proposal.target_file,
