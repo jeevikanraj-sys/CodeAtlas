@@ -385,6 +385,21 @@ class ProcedureAnalysisTest(unittest.TestCase):
         self.assertEqual(r["unsupported"][0]["construct"], "exec-sql")
         self.assertEqual(r["status"], "partial")
 
+    def test_scope_terminator_does_not_extend_statement_span(self):
+        r = self.parse_proc(
+            "IF WS-A = 1",
+            "    MOVE 2 TO WS-A",
+            "ELSE",
+            "    MOVE 3 TO WS-A",
+            "END-IF",
+            data=["01 WS-A PIC 9."],
+        )
+        spans = [(s["verb"], s["start_line"], s["end_line"], s["text"]) for s in r["statements"][:4]]
+        self.assertEqual(spans, [
+            ("IF", 8, 8, "IF WS-A = 1"), ("MOVE", 9, 9, "MOVE 2 TO WS-A"),
+            ("ELSE", 10, 10, "ELSE"), ("MOVE", 11, 11, "MOVE 3 TO WS-A"),
+        ])
+
     def test_exit_perform_is_one_statement(self):
         r = self.parse_proc("PERFORM UNTIL 1 = 1", "    EXIT PERFORM", "END-PERFORM")
         self.assertEqual([s["verb"] for s in r["statements"]][:2], ["PERFORM", "EXIT"])
