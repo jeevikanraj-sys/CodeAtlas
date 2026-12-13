@@ -10,6 +10,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "backend"))
 
 from fastapi import HTTPException  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
 from app import main  # noqa: E402
 from app.ai.gemini import _generate_json, generate_edit  # noqa: E402
 from app.schemas.api import AskRequest, EditRequest, EditValidationRequest, ParseRequest  # noqa: E402
@@ -119,6 +120,91 @@ class ApiEndpointTests(unittest.TestCase):
         self.assertEqual(result.status, "accepted")
         self.assertEqual(result.validation["parse_status"], "partial")
         self.assertEqual(result.validation["status"], "partial")
+
+    @patch.object(main, "generate_edit")
+    def test_day3_validation_demo_flow_reports_each_review_state(self, generate):
+        generate.return_value = {
+            "target_file": "PAYROLL.cob",
+            "start_line": 9,
+            "end_line": 9,
+            "proposed_replacement": "MOVE 'PENDING' TO WS-STATUS.",
+            "expected_behavior": "Status is pending.",
+            "setup_input": {"status": "VALID"},
+            "assertions": ["WS-STATUS is PENDING"],
+            "validation_steps": ["Reparse the modified program"],
+        }
+        client = TestClient(main.app)
+        proposal_response = client.post(
+            "/api/edit",
+            json={
+                "filename": "PAYROLL.cob",
+                "source": SOURCE,
+                "query": "Change WS-STATUS assignment.",
+            },
+        )
+        self.assertEqual(proposal_response.status_code, 200)
+        proposal = proposal_response.json()
+
+        self.assertEqual(proposal["validation_status"], "proposal_only")
+        self.assertIn("PENDING", proposal["unified_diff"])
+        self.assertEqual(
+            {"setup_input", "expected_behavior", "assertions", "validation_steps"},
+            set(proposal["test_fixture"]),
+        )
+
+        def decision_request(source, accepted):
+            return {
+                "filename": proposal["target_file"],
+                "source": source,
+                "proposed_replacement": proposal["proposed_replacement"],
+                "start_line": proposal["start_line"],
+                "end_line": proposal["end_line"],
+                "original_source_hash": proposal["original_source_hash"],
+                "accepted": accepted,
+                "evidence_references": proposal["evidence_references"],
+                "test_fixture": proposal["test_fixture"],
+            }
+
+        rejected_request = decision_request(SOURCE, accepted=False)
+        rejected_response = client.post("/api/edit/validate", json=rejected_request)
+        self.assertEqual(rejected_response.status_code, 200)
+        rejected = rejected_response.json()
+        self.assertEqual(rejected["status"], "rejected")
+        self.assertFalse(rejected["applied"])
+        self.assertIsNone(rejected["updated_source"])
+        self.assertEqual(SOURCE, rejected_request["source"])
+
+        changed_source = SOURCE.replace(
+            "MOVE 'VALID' TO WS-STATUS", "MOVE 'CLOSED' TO WS-STATUS"
+        )
+        stale_response = client.post(
+            "/api/edit/validate", json=decision_request(changed_source, accepted=True)
+        )
+        self.assertEqual(stale_response.status_code, 200)
+        stale = stale_response.json()
+        self.assertEqual(stale["status"], "stale")
+        self.assertFalse(stale["applied"])
+        self.assertIsNone(stale["updated_source"])
+
+        accepted_response = client.post(
+            "/api/edit/validate", json=decision_request(SOURCE, accepted=True)
+        )
+        self.assertEqual(accepted_response.status_code, 200)
+        accepted = accepted_response.json()
+        self.assertEqual(accepted["status"], "accepted")
+        self.assertTrue(accepted["applied"])
+        self.assertIn("PENDING", accepted["updated_source"])
+        self.assertEqual(accepted["original_hash"], proposal["original_source_hash"])
+        self.assertEqual(accepted["current_hash"], proposal["original_source_hash"])
+        self.assertEqual("passed", accepted["validation"]["parse_status"])
+        self.assertEqual("unavailable", accepted["validation"]["checks_status"])
+        self.assertIn("configured_checks", accepted["validation"]["unavailable_checks"])
+        self.assertTrue(
+            any(
+                "No compiler or test runner is configured" in message
+                for message in accepted["validation"]["messages"]
+            )
+        )
 
 
 class GeminiJsonRecoveryTests(unittest.TestCase):
