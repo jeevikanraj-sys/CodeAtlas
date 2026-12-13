@@ -6,7 +6,7 @@
 The result is a plain JSON-ready dict described in docs/parser-result.md.
 """
 
-from .base import LanguageParser, parser_for_path, register, registered_languages
+from .base import LanguageParser, parser_for_path, register, registered_languages, unregister
 from .cobol import SCHEMA_VERSION, parse_bytes, parse_file, parse_text
 
 __all__ = [
@@ -17,5 +17,6 @@ __all__ = [
     "parse_text",
     "parser_for_path",
     "register",
+    "unregister",
     "registered_languages",
 ]

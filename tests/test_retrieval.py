@@ -173,6 +173,19 @@ DATA DIVISION.
         self.assertEqual(evidence["start_line"], 3)
         self.assertIn("CUSTOMER-BALANCE PIC 9(7)V99", evidence["source"])
 
+    def test_natural_language_account_status_query(self):
+        result = retrieve_context(
+            "Where is account status set?",
+            self.parser_result,
+            self.source,
+        )
+
+        evidence = result["evidence"]
+        self.assertEqual(len(evidence), 1)
+        self.assertEqual(evidence[0]["relationship"], "modified")
+        self.assertEqual(evidence[0]["name"], "MOVE")
+        self.assertEqual(evidence[0]["start_line"], 8)
+
     def test_modified_query_returns_only_modification(self):
         result = retrieve_context(
             "Where is ACCT-STATUS modified?",

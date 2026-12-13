@@ -49,7 +49,9 @@ class Evidence(BaseModel):
     start_line: int
     end_line: int
     symbol: str | None = None
+    excerpt: str | None = None
     parser_status: str
+    relationship: str | None = None
 
 
 class ExplanationResponse(BaseModel):

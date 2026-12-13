@@ -26,7 +26,7 @@ class LanguageParser(Protocol):
     extensions: tuple[str, ...]
 
     def parse_file(self, path: str, copybook_dirs: Iterable[str] | None = None,
-                   base_dir: str | None = None) -> dict: ...
+                   base_dir: str | None = None, source_format: str = "auto") -> dict: ...
 
 
 _REGISTRY: dict[str, LanguageParser] = {}
@@ -34,6 +34,11 @@ _REGISTRY: dict[str, LanguageParser] = {}
 
 def register(parser: LanguageParser) -> None:
     _REGISTRY[parser.language] = parser
+
+
+def unregister(language: str) -> None:
+    """Remove a parser adapter, primarily for tests and plugin lifecycle."""
+    _REGISTRY.pop(language, None)
 
 
 def registered_languages() -> list[str]:
@@ -52,10 +57,13 @@ class CobolParser:
     language = "cobol"
     extensions = (".cob", ".cbl", ".cobol", ".cpy", ".copy")
 
-    def parse_file(self, path, copybook_dirs=None, base_dir=None) -> dict:
+    def parse_file(self, path, copybook_dirs=None, base_dir=None, source_format="auto") -> dict:
         from .cobol import parse_file
 
-        return parse_file(path, copybook_dirs=copybook_dirs, base_dir=base_dir)
+        return parse_file(
+            path, copybook_dirs=copybook_dirs, base_dir=base_dir,
+            source_format=source_format,
+        )
 
 
 register(CobolParser())

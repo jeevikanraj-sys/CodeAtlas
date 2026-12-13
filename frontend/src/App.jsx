@@ -19,7 +19,7 @@ import {
 import { DEFAULT_EDIT_REQUEST, DEFAULT_QUESTION, SAMPLE } from "./sample.js";
 import { askAI, getHealth, parseSource, proposeEdit, validateEdit } from "./services/api.js";
 
-const STALE_LINE = "      * EDITED AFTER PROPOSAL (stale-source demo)";
+const STALE_LINE = "      * SOURCE CHANGED AFTER PROPOSAL (simulated stale state)";
 const AI_DOWN_WARNING = /could not generate an explanation/i;
 
 export default function App() {
@@ -51,17 +51,27 @@ export default function App() {
 
   const hasFiles = Object.keys(files).length > 0;
 
+  const applyHealth = (status) => {
+    setHealth("up");
+    setAi((current) => {
+      if (current.state === "live") return current;
+      return status.groq_configured
+        ? { state: "configured", detail: "Groq is configured; no model request has been sent in this session yet." }
+        : { state: "unavailable", detail: "The backend has no Groq API key configured." };
+    });
+  };
+
   const checkHealth = () => {
     setHealth("checking");
     getHealth()
-      .then(() => setHealth("up"))
+      .then(applyHealth)
       .catch(() => setHealth("down"));
   };
 
   useEffect(() => {
     let alive = true;
     getHealth()
-      .then(() => alive && setHealth("up"))
+      .then((status) => alive && applyHealth(status))
       .catch(() => alive && setHealth("down"));
     return () => {
       alive = false;
@@ -113,7 +123,7 @@ export default function App() {
   const openSample = () => {
     setChatInput(DEFAULT_QUESTION);
     setEditInput(DEFAULT_EDIT_REQUEST);
-    startSession({ ...SAMPLE.files }, SAMPLE.program, SAMPLE.folder, { start: 10, end: 10 });
+    startSession({ ...SAMPLE.files }, SAMPLE.program, SAMPLE.folder, { start: 9, end: 9 });
   };
 
   const upload = async (event) => {
