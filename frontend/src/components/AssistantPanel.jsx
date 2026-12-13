@@ -38,6 +38,14 @@ function EvidenceCard({ evidence, files, program, parseResult, onView }) {
 }
 
 function AssistantMessage({ message, files, program, parseResult, onView }) {
+  const relationshipLabel = (evidence) => {
+    const fromCopybook = /\.(cpy|copy)$/i.test(evidence.file || "");
+    if (evidence.relationship === "definitions") return fromCopybook ? "COPYBOOK definition" : "Data definition";
+    if (evidence.relationship === "modified") return "Value changed in code";
+    if (evidence.relationship === "referenced") return "Used by code";
+    return fromCopybook ? "COPYBOOK evidence" : "Source evidence";
+  };
+
   return (
     <article className="chat-card assistant" aria-label="CodeAtlas answer">
       <div className="section-label">Answer</div>
@@ -67,6 +75,25 @@ function AssistantMessage({ message, files, program, parseResult, onView }) {
       )}
 
       <div className="section-label">Evidence</div>
+      {message.evidence.length ? (
+        <div className="trace-path" aria-label="Trace to change evidence path">
+          <div className="trace-heading">
+            <strong>TRACE → CHANGE</strong>
+            <span>Parser-linked source evidence</span>
+          </div>
+          <ol className="trace-nodes">
+            {message.evidence.map((ev, i) => (
+              <li key={`trace-${ev.file}-${ev.start_line}-${i}`}>
+                <button type="button" className="trace-node" onClick={() => onView(ev)}>
+                  <span>{relationshipLabel(ev)}</span>
+                  <strong>{ev.symbol || "Source span"}</strong>
+                  <small>{ev.file}:{ev.start_line}–{ev.end_line}</small>
+                </button>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ) : null}
       {message.evidence.length ? (
         <ul className="evidence-list">
           {message.evidence.map((ev, i) => (

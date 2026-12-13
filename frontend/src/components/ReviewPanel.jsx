@@ -139,11 +139,19 @@ function Validation({ review }) {
         </Check>
       </ul>
       {(proposal.unavailable_checks || []).length > 0 && (
-        <ul className="plain-list muted small">
-          {proposal.unavailable_checks.map((c, i) => (
-            <li key={i}>{c}</li>
-          ))}
-        </ul>
+        <div className="notice notice-warn small unavailable-detail">
+          <span aria-hidden="true">!</span>
+          <div>
+            <strong>External checks have not run.</strong>
+            <p>No COBOL compiler or automated test runner is configured here, so the proposed change has not been compiled or executed.</p>
+            <details>
+              <summary>Check details</summary>
+              <ul className="plain-list muted small">
+                {proposal.unavailable_checks.map((check) => <li key={check}>{check}</li>)}
+              </ul>
+            </details>
+          </div>
+        </div>
       )}
     </div>
   );
@@ -202,7 +210,7 @@ function DecisionBanner({ review, program }) {
       <div className="notice notice-warn" role="status">
         <span aria-hidden="true">!</span>
         <span>
-          <strong>Stale-source demo:</strong> a comment line was appended to {program} after this proposal
+          <strong>Stale-source check:</strong> a comment line was appended to {program} after this proposal
           was generated. Press Accept to see whether the backend blocks it.
         </span>
       </div>
@@ -254,7 +262,7 @@ export default function ReviewPanel({
               </button>
               {!simulated && (
                 <button type="button" className="btn btn-tertiary" onClick={onSimulateStale} disabled={!!busy}>
-                  Demo: simulate stale source
+                  Simulate stale source
                 </button>
               )}
             </>
@@ -291,11 +299,13 @@ export default function ReviewPanel({
             {(proposal.evidence_references || []).length ? (
               <ul className="plain-list">
                 {proposal.evidence_references.map((ev, i) => (
-                  <li key={i}>
+                  <li key={i} className="trace-reference">
+                    <span className="small text-ok">{ev.relationship || "Supporting evidence"}</span>
                     <button type="button" className="btn-link mono" onClick={() => onViewEvidence(ev)}>
-                      {ev.file}:{ev.start_line}
+                      {ev.symbol || ev.file}:{ev.start_line}
                       {ev.end_line !== ev.start_line ? `–${ev.end_line}` : ""}
                     </button>
+                    <span className="muted small">{ev.file}</span>
                   </li>
                 ))}
               </ul>

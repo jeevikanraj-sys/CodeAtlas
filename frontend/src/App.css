@@ -5,6 +5,19 @@
 .text-ok { color: var(--teal); }
 .text-warn { color: var(--amber); }
 .plain-list { list-style: none; display: grid; gap: 4px; }
+.trace-path { margin: 8px 0 12px; padding: 10px; border: 1px solid #c9d7f1; border-radius: 8px; background: #f6f9ff; }
+.trace-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; color: var(--indigo); font-size: 11px; letter-spacing: .06em; }
+.trace-heading span { color: var(--muted); font-weight: 400; letter-spacing: 0; }
+.trace-nodes { display: flex; gap: 8px; overflow-x: auto; list-style: none; padding: 1px 1px 5px; }
+.trace-node { display: flex; min-width: 170px; max-width: 240px; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); text-align: left; cursor: pointer; }
+.trace-node span { color: var(--teal); font-size: 11px; font-weight: 700; }
+.trace-node strong { font-size: 12px; }
+.trace-node small { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.trace-node:hover { border-color: var(--indigo); }
+.trace-reference { display: grid; gap: 2px; }
+.unavailable-detail { margin-top: 8px; }
+.unavailable-detail p { margin: 4px 0; }
+.unavailable-detail summary { cursor: pointer; font-weight: 600; }
 
 .section-label {
   display: block;

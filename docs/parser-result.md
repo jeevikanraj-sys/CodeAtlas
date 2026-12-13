@@ -271,6 +271,8 @@ points at the right source text, and that `/api/parse` returns them unchanged.
 
 ## Adding another language
 
-`app.parser.base` defines the `LanguageParser` adapter and a registry
-(`parser_for_path`). A Fortran adapter would return the same top-level keys,
-using empty lists for concepts it lacks. No Fortran adapter exists in this prototype.
+`app.parser.base` defines the `LanguageParser` adapter and registry
+(`parser_for_path`), and the API dispatches requests through that registry. A
+Fortran adapter would return the same top-level keys, using empty lists for
+concepts it lacks. The registry supports extension, but no Fortran parser ships
+with this prototype. Parsed metadata is indexed in SQLite without storing source text.

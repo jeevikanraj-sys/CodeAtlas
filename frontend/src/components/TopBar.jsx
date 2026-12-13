@@ -5,7 +5,8 @@ const API_LABEL = {
 };
 
 const AI_LABEL = {
-  unknown: { text: "Groq: not used yet", tone: "muted", icon: "○" },
+  unknown: { text: "Groq: checking", tone: "muted", icon: "○" },
+  configured: { text: "Groq: ready", tone: "ok", icon: "✓" },
   live: { text: "Groq: live", tone: "ok", icon: "✓" },
   unavailable: { text: "Groq: unavailable", tone: "warn", icon: "!" },
 };
@@ -37,7 +38,7 @@ export default function TopBar({ sessionName, health, ai, onRetryHealth, onOpenS
           CodeAtlas
         </span>
         {sessionName && <span className="topbar-session mono">{sessionName}</span>}
-        <span className="chip chip-context">Prototype demo · session only</span>
+        <span className="chip chip-context">Local session · changes stay in browser</span>
       </div>
 
       <div className="topbar-right">

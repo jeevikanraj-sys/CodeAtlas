@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.join(ROOT, "backend"))
 from fastapi import HTTPException  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from app import main  # noqa: E402
-from app.ai.gemini import _generate_json, generate_edit  # noqa: E402
+from app.ai.groq import _generate_json, generate_edit  # noqa: E402
 from app.schemas.api import AskRequest, EditRequest, EditValidationRequest, ParseRequest  # noqa: E402
 from app.validation import sha256_source  # noqa: E402
 
@@ -31,6 +31,68 @@ PROCEDURE DIVISION.
 
 
 class ApiEndpointTests(unittest.TestCase):
+    def test_make_evidence_preserves_relationship_for_trace_to_change(self):
+        evidence = main.make_evidence({
+            "parser_status": "ok",
+            "evidence": [{
+                "file": "account-copy.cpy",
+                "start_line": 4,
+                "end_line": 4,
+                "name": "WS-STATUS",
+                "source": "05 WS-STATUS PIC X(10).",
+                "relationship": "definitions",
+            }],
+        })
+        response = main.ExplanationResponse(answer="Found it.", evidence=evidence)
+        self.assertEqual(response.evidence[0].relationship, "definitions")
+        self.assertEqual(response.evidence[0].file, "account-copy.cpy")
+
+    def test_health_reports_groq_configuration_without_exposing_credentials(self):
+        with patch.object(main, "GROQ_API_KEY", "configured-secret"):
+            response = main.health()
+        self.assertEqual(
+            response,
+            {"status": "ok", "groq_configured": True, "registered_languages": ["cobol"]},
+        )
+
+    def test_allowed_origins_support_multiple_deployment_hosts(self):
+        with patch.dict(os.environ, {"CODEATLAS_ALLOWED_ORIGINS": "https://app.example, https://review.example/"}):
+            self.assertEqual(
+                main.configured_origins(),
+                ["https://app.example", "https://review.example"],
+            )
+
+    def test_registered_language_adapter_is_used_by_parse_endpoint(self):
+        from pathlib import Path
+        from app.parser import register, unregister
+
+        class TestAdapter:
+            language = "fortran-test"
+            extensions = (".f90",)
+
+            def parse_file(self, path, copybook_dirs=None, base_dir=None, source_format="auto"):
+                source = Path(path).read_text(encoding="utf-8")
+                return {
+                    "schema_version": "0.1.0", "language": self.language,
+                    "file": Path(path).name, "kind": "program", "status": "ok",
+                    "source_hash": sha256_source(source), "source_format": "free",
+                    "line_count": len(source.splitlines()), "divisions": [], "sections": [],
+                    "paragraphs": [], "data_items": [], "copy_statements": [],
+                    "copybooks": [], "statements": [], "xref": {}, "unresolved": [],
+                    "unsupported": [], "warnings": [],
+                }
+
+        adapter = TestAdapter()
+        register(adapter)
+        try:
+            response = main.parse_endpoint(
+                ParseRequest(filename="sample.f90", source="program demo\nend program demo\n")
+            )
+            self.assertEqual(response["language"], "fortran-test")
+            self.assertEqual(response["status"], "ok")
+        finally:
+            unregister(adapter.language)
+
     def test_parse_endpoint(self):
         response = main.parse_endpoint(ParseRequest(filename="PAYROLL.cob", source=SOURCE))
         self.assertEqual(response["status"], "ok")
@@ -207,29 +269,29 @@ class ApiEndpointTests(unittest.TestCase):
         )
 
 
-class GeminiJsonRecoveryTests(unittest.TestCase):
+class GroqJsonRecoveryTests(unittest.TestCase):
     def test_json_parser_accepts_markdown_fenced_object(self):
-        with patch("app.ai.gemini._generate", return_value='```json\n{"answer":"ok"}\n```'):
+        with patch("app.ai.groq._generate", return_value='```json\n{"answer":"ok"}\n```'):
             self.assertEqual(_generate_json("prompt"), {"answer": "ok"})
 
     def test_edit_json_repair_handles_literal_newline_in_string(self):
         malformed = '{"proposed_replacement": "DISPLAY WS-STATUS.\nSTOP RUN."}'
         repaired = json.dumps({"proposed_replacement": "DISPLAY WS-STATUS.\nSTOP RUN."})
-        with patch("app.ai.gemini._generate", side_effect=[malformed, repaired]):
+        with patch("app.ai.groq._generate", side_effect=[malformed, repaired]):
             result = _generate_json("generate an edit")
         self.assertEqual(result["proposed_replacement"], "DISPLAY WS-STATUS.\nSTOP RUN.")
 
     def test_unrepairable_json_returns_upstream_error(self):
-        with patch("app.ai.gemini._generate", side_effect=["{bad", "{still bad"]):
+        with patch("app.ai.groq._generate", side_effect=["{bad", "{still bad"]):
             with self.assertRaises(HTTPException) as error:
                 _generate_json("generate an edit")
         self.assertEqual(error.exception.status_code, 502)
 
 
-class GeminiEditResponseTests(unittest.TestCase):
+class GroqEditResponseTests(unittest.TestCase):
     def _generate(self, payload):
-        with patch("app.ai.gemini.GEMINI_API_KEY", "configured"), patch(
-            "app.ai.gemini._generate_json", return_value=payload
+        with patch("app.ai.groq.GROQ_API_KEY", "configured"), patch(
+            "app.ai.groq._generate_json", return_value=payload
         ):
             return generate_edit("change status", "PAYROLL.cob", SOURCE, {}, {})
 

@@ -231,3 +231,5 @@ frontend/dist/
 .env.*
 !.env.example
 .vscode/
+
+.DS_Store

@@ -12,7 +12,8 @@
 ## Explanation response
 
 - answer
-- evidence: file, start line, end line, symbol, parser status
+- evidence: file, start line, end line, symbol, parser status, and relationship
+  (`definitions`, `modified`, or `referenced`) when returned by cross-reference retrieval
 - warnings or uncertainty
 
 ## Proposed edit response
@@ -57,3 +58,12 @@ The validation result includes `status`, `parse_status`, `checks_status`,
 `checks_run`, `unavailable_checks`, and `messages`. Patch results distinguish
 `accepted`, `rejected`, `stale`, and `invalid_span` outcomes and include both
 the proposal hash and the current source hash.
+
+
+### Local SQLite parser index
+
+The API refreshes `.codeatlas/index.sqlite3` from each current parse snapshot and uses it for symbol, cross-reference, source-span, and keyword lookup. It records file hashes and COPY/COPY REPLACING relationships. It does not store source text. Set `CODEATLAS_INDEX_PATH` to select another database location.
+
+### Language parser registry
+
+The API selects a parser by file extension through `backend.app.parser.base`. Adapters return the shared parser result shape. COBOL is the only bundled implementation. A Fortran adapter can register through the same contract, but no Fortran parser ships with this prototype.

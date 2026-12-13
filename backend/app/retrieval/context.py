@@ -2,13 +2,77 @@
 import re
 from typing import Any
 
+from ..index import SQLiteCodeIndex
+
 
 def tokenize(text: str) -> set[str]:
     return {
         token.upper()
-        for token in re.findall(r"[A-Z0-9][A-Z0-9-]*", text)
+        for token in re.findall(
+            r"[A-Z0-9][A-Z0-9-]*",
+            text,
+            flags=re.IGNORECASE,
+        )
         if len(token) > 1
     }
+
+
+# Natural-language terms that commonly appear in questions about
+# COBOL identifiers. Keep this mapping conservative to avoid false matches.
+IDENTIFIER_ALIASES = {
+    "ACCOUNT": "ACCT",
+    "ACCOUNTS": "ACCT",
+}
+
+QUERY_STOPWORDS = {
+    "WHERE", "IS", "THE", "A", "AN", "OF", "IN", "ON",
+    "TO", "FOR", "AND", "OR", "HOW", "WHAT", "WHICH",
+    "SET", "SETS", "SETTING", "MODIFY", "MODIFIED",
+    "CHANGE", "CHANGED", "UPDATE", "UPDATED", "ASSIGN",
+    "ASSIGNED", "WRITE", "WRITES", "WRITTEN",
+    "READ", "READS", "DISPLAY", "DISPLAYED",
+    "DECLARE", "DECLARED", "DEFINE", "DEFINED",
+}
+
+
+def match_xref_names(
+    query_tokens: set[str],
+    xref: dict,
+    code_index: SQLiteCodeIndex | None = None,
+) -> dict[str, set[str]]:
+    """Match names through SQLite when available, preserving the pure fallback."""
+    if code_index is not None:
+        return code_index.match_xref_names(query_tokens, QUERY_STOPWORDS, IDENTIFIER_ALIASES)
+
+    exact = {
+        name: {name}
+        for name in query_tokens
+        if name in xref
+    }
+    if exact:
+        return exact
+
+    terms = {
+        IDENTIFIER_ALIASES.get(token, token)
+        for token in query_tokens
+        if token not in QUERY_STOPWORDS and len(token) > 1
+    }
+
+    # Require at least two meaningful terms for a descriptive match.
+    if len(terms) < 2:
+        return {}
+
+    candidates = {}
+    for name in xref:
+        identifier_parts = {
+            IDENTIFIER_ALIASES.get(part, part)
+            for part in re.findall(r"[A-Z0-9]+", name.upper())
+        }
+        matched = terms.intersection(identifier_parts)
+        if terms.issubset(identifier_parts):
+            candidates[name] = matched
+
+    return candidates
 
 
 def detect_intent(query: str) -> str:
@@ -103,13 +167,16 @@ def retrieve_from_xref(
     source_by_file: dict[str, str],
     main_file: str | None,
     intent: str,
+    code_index: SQLiteCodeIndex | None = None,
 ) -> tuple[list[dict[str, Any]], set[str]]:
     """Retrieve exact declarations, modifications and references."""
     xref = parser_result.get("xref", {})
-    matching_names = query_tokens.intersection(xref.keys())
+    matched_names = match_xref_names(query_tokens, xref, code_index)
 
-    if not matching_names:
+    if not matched_names:
         return [], set()
+
+    matching_names = set(matched_names)
 
     statements = {
         statement.get("id"): statement
@@ -320,6 +387,9 @@ def retrieve_context(
 
     warnings = list(parser_result.get("warnings", []))
     missing_files = set()
+    code_index = SQLiteCodeIndex()
+    if not code_index.matches_snapshot(parser_result):
+        code_index.replace_snapshot(parser_result)
     intent = detect_intent(query)
 
     # First try exact parser cross-reference retrieval.
@@ -329,6 +399,7 @@ def retrieve_context(
         source_by_file=source_by_file,
         main_file=main_file,
         intent=intent,
+        code_index=code_index,
     )
 
     missing_files.update(missing)
@@ -336,50 +407,20 @@ def retrieve_context(
     # If no exact variable cross-reference was found, use the
     # original keyword-based retrieval as a fallback.
     if not evidence:
-        collections = [
-            ("statement", parser_result.get("statements", [])),
-            ("paragraph", parser_result.get("paragraphs", [])),
-            ("data_item", parser_result.get("data_items", [])),
-        ]
-
-        for item_type, items in collections:
-            for item in items:
-                searchable_text = " ".join(
-                    str(item.get(key, ""))
-                    for key in (
-                        "name",
-                        "verb",
-                        "text",
-                        "paragraph",
-                        "section",
-                        "path",
-                        "picture",
-                        "usage",
-                    )
-                )
-
-                matched_tokens = query_tokens & tokenize(searchable_text)
-
-                if not matched_tokens:
-                    continue
-
-                result = build_evidence(
-                    item_type,
-                    item,
-                    source_by_file,
-                    matched_tokens,
-                    main_file,
-                )
-
-                if result is None:
-                    file_name = item.get("file", main_file)
-
-                    if file_name:
-                        missing_files.add(file_name)
-
-                    continue
-
-                evidence.append(result)
+        for item, matched_tokens in code_index.search_spans(query_tokens):
+            result = build_evidence(
+                item.get("_item_type", "statement"),
+                item,
+                source_by_file,
+                matched_tokens,
+                main_file,
+            )
+            if result is None:
+                file_name = item.get("file", main_file)
+                if file_name:
+                    missing_files.add(file_name)
+                continue
+            evidence.append(result)
 
     # Add enclosing IF/ELSE context only when the question asks
     # about conditions, logic, branches or decision-making.

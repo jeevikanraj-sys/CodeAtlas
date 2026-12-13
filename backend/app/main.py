@@ -1,13 +1,16 @@
 
 import logging
+import os
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
+from typing import Any
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.ai import generate_edit, generate_explanation
-from app.parser import parse_file
+from app.ai.groq import GROQ_API_KEY
+from app.parser import parser_for_path, registered_languages
 from app.retrieval.context import retrieve_context
 from app.schemas.api import (
     AskRequest,
@@ -30,6 +33,11 @@ from app.validation import (
 
 logger = logging.getLogger(__name__)
 
+
+def configured_origins() -> list[str]:
+    raw_origins = os.getenv("CODEATLAS_ALLOWED_ORIGINS", "http://localhost:5173")
+    return [origin.strip().rstrip("/") for origin in raw_origins.split(",") if origin.strip()]
+
 app = FastAPI(
     title="CodeAtlas API",
     description="AI-powered coding assistant for legacy COBOL programs.",
@@ -38,7 +46,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=configured_origins(),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -112,7 +120,14 @@ def parse_source(
         source_path.write_text(source, encoding="utf-8")
         copybook_sources = write_copybooks(root, copybooks, filename)
 
-        result = parse_file(
+        parser = parser_for_path(str(source_path))
+        if parser is None:
+            extension = source_path.suffix or "(no extension)"
+            raise HTTPException(
+                status_code=422,
+                detail=f"No language parser is registered for {extension}.",
+            )
+        result = parser.parse_file(
             source_path,
             copybook_dirs=[root, root / "copybooks"],
             base_dir=root,
@@ -120,6 +135,27 @@ def parse_source(
         )
 
         return result, copybook_sources
+
+
+def format_warning(item: Any) -> str:
+    """Turn parser warning records into readable API warning text."""
+    if not isinstance(item, dict):
+        return str(item)
+
+    kind = str(item.get("kind") or item.get("severity") or "Parser warning").replace("_", " ").title()
+    name = item.get("name") or item.get("construct")
+    message = item.get("reason") or item.get("message") or "Review this parser result."
+    locations = item.get("locations") or []
+    if locations:
+        location = locations[0]
+        file_name = location.get("file") or item.get("file")
+        line = location.get("line") or location.get("start_line") or item.get("line") or item.get("start_line")
+    else:
+        file_name = item.get("file")
+        line = item.get("line") or item.get("start_line")
+    label = f" {name}" if name else ""
+    where = f" ({file_name}:{line})" if file_name and line else (f" ({file_name})" if file_name else "")
+    return f"{kind}{label}: {message}{where}"
 
 
 def make_evidence(context: dict) -> list[dict]:
@@ -135,8 +171,10 @@ def make_evidence(context: dict) -> list[dict]:
                     "end_line",
                     item.get("start_line", item.get("line", 1)),
                 ),
-                "symbol": item.get("symbol"),
+                "symbol": item.get("symbol") or item.get("name"),
+                "excerpt": item.get("source"),
                 "parser_status": context.get("parser_status", "unknown"),
+                "relationship": item.get("relationship"),
             }
         )
 
@@ -160,7 +198,11 @@ def root():
 
 @app.get("/health")
 def health():
-    return {"status": "ok"}
+    return {
+        "status": "ok",
+        "groq_configured": bool(GROQ_API_KEY),
+        "registered_languages": registered_languages(),
+    }
 
 
 @app.post("/api/parse", response_model=ParserResponse)
@@ -220,23 +262,37 @@ def ask_endpoint(request: AskRequest):
                 "The parser returned partial results. Some syntax may not be understood."
             )
 
-        try:
-            answer = generate_explanation(request.query, context)
-        except Exception:
-            logger.exception("AI explanation generation failed.")
+        if not evidence:
             answer = (
-                "AI explanation is currently unavailable. "
-                "The retrieved source evidence is included below."
+                "I couldn't find relevant source evidence for this question. "
+                "Try asking about a specific data item, paragraph, or COBOL statement."
             )
             warnings.append(
-                "Gemini could not generate an explanation. "
-                "This response contains retrieved evidence only."
+                "No relevant source evidence was retrieved. "
+                "The AI explanation was not generated."
             )
+        else:
+            try:
+                answer = generate_explanation(request.query, context)
+
+                if not isinstance(answer, str) or not answer.strip():
+                    raise RuntimeError("AI provider returned an empty explanation.")
+
+            except Exception:
+                logger.exception("AI explanation generation failed.")
+                answer = (
+                    "AI explanation is currently unavailable. "
+                    "The retrieved source evidence is included below."
+                )
+                warnings.append(
+                    "The AI provider could not generate an explanation. "
+                    "This response contains retrieved evidence only."
+                )
 
         return ExplanationResponse(
             answer=answer,
             evidence=evidence,
-            warnings=[str(item) for item in warnings],
+            warnings=[format_warning(item) for item in warnings],
         )
 
     except HTTPException:

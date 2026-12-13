@@ -1,7 +1,5 @@
-// Bundled demo sample. Files are keyed by the bare filename because that is
+// Bundled sample. Files are keyed by the bare filename because that is
 // the name the API uses in every response (evidence, data items, COPY links).
-// COPY AUDIT-TRAIL is deliberately left without a COPYBOOK so the demo shows
-// how an unresolved dependency is reported.
 export const SAMPLE = {
   folder: "sample-cobol",
   program: "account.cob",
@@ -11,7 +9,6 @@ export const SAMPLE = {
        DATA DIVISION.
        WORKING-STORAGE SECTION.
        COPY ACCOUNT-COPY.
-       COPY AUDIT-TRAIL.
        PROCEDURE DIVISION.
        CHECK-ACCOUNT-PARA.
            IF WS-ACTIVE-FLAG = 'N'
